@@ -2478,7 +2478,37 @@ function drawJoyKnob() {
 
 // ---------------------------------------------------------------- 打包
 
-export function allSprites(): Record<string, PixelCanvas> {
+// 派生帧生成规则按名字推导，避免再维护一份映射表。
+// 只在覆盖图存在时调用：对已存在的派生帧重新赋值，不改变对象属性顺序。
+function derivedMaker(n: string, s: Record<string, PixelCanvas>): (() => PixelCanvas) | null {
+    if (n.endsWith('_w')) {
+        const base = s[n.slice(0, -2)];
+        return base ? () => silhouette(base) : null;
+    }
+    if (n.endsWith('_evo')) {
+        const base = s[n.slice(0, -4)];
+        return base ? () => evoIcon(base) : null;
+    }
+    for (const kind of ['fu', 'druid', 'prism', 'santa']) {
+        for (let f = 0; f < 3; f++) {
+            if (n !== 'hero_' + kind + '_' + f) continue;
+            const base = s['hero_hunter_' + f];
+            const fn = kind === 'fu' ? fuFrog : kind === 'druid' ? druidFrog : kind === 'prism' ? prismFrog : santaFrog;
+            return base ? () => fn(base) : null;
+        }
+    }
+    return null;
+}
+
+function refreshDerived(s: Record<string, PixelCanvas>, skip: Set<string>) {
+    for (const n of Object.keys(s)) {
+        if (skip.has(n)) continue;
+        const make = derivedMaker(n, s);
+        if (make) s[n] = make();
+    }
+}
+
+export function allSprites(overrides?: Record<string, PixelCanvas>): Record<string, PixelCanvas> {
     const s: Record<string, PixelCanvas> = {};
     for (const k of HERO_KINDS) {
         const base = decodeHero(HERO_ART[k]);
@@ -2633,13 +2663,17 @@ export function allSprites(): Record<string, PixelCanvas> {
     s.starshot = drawStarShot();
     s.holysword = drawHolySword();
     s.vortex = drawVortex();
+    if (overrides) {
+        const skip = new Set(Object.keys(overrides));
+        for (const n in overrides) if (n in s) s[n] = overrides[n];
+        refreshDerived(s, skip);
+    }
     return s;
 }
 
 export interface AtlasRect { x: number; y: number; w: number; h: number; }
 
-export function buildAtlas(size = 1024) {
-    const sprites = allSprites();
+export function buildAtlas(size = 1024, sprites = allSprites()) {
     const names = Object.keys(sprites).sort((a, b) => sprites[b].h - sprites[a].h);
     const data = new Uint8Array(size * size * 4);
     const rects: Record<string, AtlasRect> = {};

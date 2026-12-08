@@ -194,14 +194,15 @@ export class GameRoot extends Component {
         view.setDesignResolutionSize(DESIGN_W, DESIGN_H, ResolutionPolicy.FIXED_WIDTH);
         Save.load();
         this.autoLite();
-        Art.init();
+        // 图集开始异步加载，其余与美术无关的初始化并行进行
+        const artReady = Art.init();
         Sound.init(this.node);
         Ads.init();
         Recorder.init();
         Analytics.init();
         Social.initUpdate();
         Social.initLaunch();
-        Social.onChallenge = () => { if (this.state === 'menu') this.refreshAll(); };
+        Social.onChallenge = () => { if (this.battle && this.state === 'menu') this.refreshAll(); };
         // 老玩家升级到渐进解锁版本：已开放的功能不再重复提示
         if (!Save.data.unlockSeen && Save.data.runs > 0) Save.data.unlockSeen = Save.data.runs;
         if (this.privacyAccepted()) this.startCloud();
@@ -209,19 +210,24 @@ export class GameRoot extends Component {
         Recorder.onReady = () => { if (this.state === 'result') this.refreshAll(); };
         const cam = this.getComponent(Canvas)?.cameraComponent;
         if (cam) cam.clearColor = new Color(18, 22, 18, 255);
-        this.battle = new Battle(this.node);
-        this.battle.onBanner = (t, c) => this.banner(t, c);
-        this.ui = mkNode('UI', this.node);
-        this.ui.addComponent(UITransform).setContentSize(10, 10);
-        this.layout(true);
-        input.on(Input.EventType.KEY_DOWN, this.onKeyDown, this);
-        input.on(Input.EventType.KEY_UP, this.onKeyUp, this);
-        game.on(Game.EVENT_HIDE, this.onHide, this);
-        this.setupShare();
-        this.battle.reset(this.selectedChar());
-        this.battle.setPlayerVisible(false);
-        this.splashT = 0;
-        this.setState('splash');
+        // 战斗与界面都要取图，必须等图集就绪；此前 update 会直接跳过，画面保持纯色底
+        artReady.then(() => {
+            // 加载期间若已销毁（切换场景/退出），不再往下建节点
+            if (!this.isValid) return;
+            this.battle = new Battle(this.node);
+            this.battle.onBanner = (t, c) => this.banner(t, c);
+            this.ui = mkNode('UI', this.node);
+            this.ui.addComponent(UITransform).setContentSize(10, 10);
+            this.layout(true);
+            input.on(Input.EventType.KEY_DOWN, this.onKeyDown, this);
+            input.on(Input.EventType.KEY_UP, this.onKeyUp, this);
+            game.on(Game.EVENT_HIDE, this.onHide, this);
+            this.setupShare();
+            this.battle.reset(this.selectedChar());
+            this.battle.setPlayerVisible(false);
+            this.splashT = 0;
+            this.setState('splash');
+        });
     }
 
     // 首次启动按机型性能自动开启性能模式（安卓微信提供 benchmarkLevel：-1 未知，0~50 越高越好）
@@ -2407,6 +2413,8 @@ export class GameRoot extends Component {
     // ------------------------------------------------------------------ 主循环
 
     update(rawDt: number) {
+        // 图集就绪前 battle 与界面都还没建立，跳过帧逻辑避免空引用
+        if (!this.battle) return;
         const dt = Math.min(rawDt, 1 / 20);
         this.t += dt;
         this.layout();
