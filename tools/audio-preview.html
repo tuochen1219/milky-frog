@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>国风音效试听 · 奶蛙幸存者</title>
+<style>
+    :root{
+        --bg:#141021; --panel:#1e1830; --panel2:#262040; --line:#3a2f5c;
+        --gold:#e8c262; --gold-dim:#8a7440; --txt:#ece5ff; --sub:#9a8fbf;
+        --gf:#c9a3ff; --orig:#6fc7d8;
+    }
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{background:var(--bg);color:var(--txt);font-family:-apple-system,"Microsoft YaHei",sans-serif;padding:22px 26px 60px}
+    h1{font-size:22px;color:var(--gold);letter-spacing:1px;margin-bottom:4px}
+    .lead{color:var(--sub);font-size:13px;margin-bottom:18px;line-height:1.7}
+    .legend{display:flex;gap:18px;flex-wrap:wrap;margin-bottom:22px;font-size:13px}
+    .legend span{display:inline-flex;align-items:center;gap:6px}
+    .dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+    .dot.gf{background:var(--gf)} .dot.orig{background:var(--orig)}
+    .grp{margin-bottom:26px}
+    .grp-h{display:flex;align-items:center;gap:12px;margin-bottom:10px;border-bottom:1px solid var(--line);padding-bottom:7px}
+    .grp-h h2{font-size:15px;color:var(--gold)}
+    .grp-h .cnt{font-size:12px;color:var(--sub)}
+    .playall{margin-left:auto;background:var(--panel2);border:1px solid var(--line);color:var(--gold);
+        padding:5px 12px;border-radius:14px;font-size:12px;cursor:pointer}
+    .playall:hover{background:#332a55}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:9px}
+    .card{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:10px 11px;display:flex;flex-direction:column;gap:8px}
+    .card.playing{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold-dim)}
+    .nm{font-size:13px;font-weight:600;display:flex;align-items:center;gap:7px}
+    .nm code{color:var(--sub);font-size:11px;font-weight:400}
+    .btns{display:flex;gap:6px}
+    .btns button{flex:1;border:none;border-radius:6px;padding:7px 4px;font-size:12px;cursor:pointer;font-weight:600;transition:.15s}
+    .b-gf{background:var(--gf);color:#1a1230}
+    .b-gf:hover{background:#d9baff}
+    .b-orig{background:var(--panel2);color:var(--orig);border:1px solid #2c4a55}
+    .b-orig:hover{background:#23404a}
+    .bar{height:3px;border-radius:2px;background:var(--line);overflow:hidden}
+    .bar i{display:block;height:100%;width:0;background:var(--gold);transition:width .1s linear}
+    .tip{margin-top:26px;padding:14px 16px;background:var(--panel);border:1px solid var(--line);border-radius:9px;
+        color:var(--sub);font-size:12px;line-height:1.8}
+    .tip b{color:var(--gold)}
+</style>
+</head>
+<body>
+<h1>国风音效试听</h1>
+<p class="lead">五声音阶 + 编钟/竹笛/古筝/大鼓，保留原时长与节奏骨架。每个音效可点 <b style="color:var(--gf)">国风</b> 与 <b style="color:var(--orig)">原版</b> 做 A/B 对比。</p>
+<div class="legend">
+    <span><i class="dot gf"></i>国风版（新）</span>
+    <span><i class="dot orig"></i>原版（当前游戏内）</span>
+</div>
+<div id="app"></div>
+<div class="tip">
+<b>说明</b>：奶蛙叫 croak、棱镜激光 beam 保留了原声（角色/技能辨识度）；其余旋律音已改五声音阶、音色换国风乐器。试听满意后回复我，我把国风版覆盖进游戏音频目录（原版已备份，可随时回退）。<br>
+试听环境：本页与 mp3 同目录，浏览器直接读取本地文件播放。
+</div>
+
+<script>
+const GF='audio-guofeng-preview/', ORIG='audio-backup-original/';
+const groups=[
+ {t:'背景音乐 BGM', items:[
+   ['bgm_battle','战斗'],['bgm_menu','菜单'],['bgm_boss','Boss战']]},
+ {t:'界面 / 流程', items:[
+   ['click','点击'],['coin','金币'],['gem','宝石'],['card','卡牌'],['levelup','升级'],
+   ['chest','开宝箱'],['achieve','成就'],['power','强化'],['evolve','进化'],['heal','治疗'],
+   ['start','开局'],['win','胜利'],['gameover','失败'],['revive','复活'],['faint','倒下']]},
+ {t:'武器攻击', items:[
+   ['whip','鞭子'],['shoot','射击'],['knife','飞刀'],['axe','斧头'],['fire','火焰'],
+   ['throw','投掷'],['pew','激光枪'],['beam','棱镜光束'],['laser','激光']]},
+ {t:'打击 / 怪物', items:[
+   ['hit','命中'],['hurt','受伤'],['kill','击杀'],['bigkill','大击杀'],['crit','暴击'],
+   ['combo','连击'],['slam','重击'],['boss','Boss登场'],['roar','咆哮'],['croak','奶蛙叫']]},
+ {t:'技能特效', items:[
+   ['lightning','闪电'],['freeze','冰冻'],['zap','电击'],['eshot','敌弹'],['splash','水花'],
+   ['dash','冲刺'],['boom','爆炸'],['teleport','传送']]},
+];
+const app=document.getElementById('app');
+let cur=null;
+function stop(){ if(cur){cur.pause();cur.currentTime=0;cur=null;} document.querySelectorAll('.card').forEach(c=>c.classList.remove('playing')); }
+function play(name,ver,card){
+  stop();
+  const a=new Audio((ver==='gf'?GF:ORIG)+name+'.mp3');
+  a.volume=0.9; cur=a;
+  if(card) card.classList.add('playing');
+  a.onended=()=>{ if(card)card.classList.remove('playing'); if(cur===a)cur=null; };
+  a.play().catch(e=>console.warn('play fail',name,ver,e));
+}
+for(const g of groups){
+  const sec=document.createElement('section');sec.className='grp';
+  sec.innerHTML=`<div class="grp-h"><h2>${g.t}</h2><span class="cnt">${g.items.length} 个</span>
+    <button class="playall">▶ 连播本组（国风）</button></div><div class="grid"></div>`;
+  const grid=sec.querySelector('.grid');
+  for(const [name,zh] of g.items){
+    const c=document.createElement('div');c.className='card';
+    c.innerHTML=`<div class="nm">${zh} <code>${name}</code></div>
+      <div class="bar"><i></i></div>
+      <div class="btns"><button class="b-gf">国风</button><button class="b-orig">原版</button></div>`;
+    c.querySelector('.b-gf').onclick=()=>play(name,'gf',c);
+    c.querySelector('.b-orig').onclick=()=>play(name,'orig',c);
+    grid.appendChild(c);
+  }
+  let timer=null;
+  sec.querySelector('.playall').onclick=function(){
+    stop();
+    let i=0;
+    const cards=[...grid.children];
+    const next=()=>{
+      if(i>=g.items.length){this.textContent='▶ 连播本组（国风）';return;}
+      this.textContent='⏸ 播放中 '+i+'/'+g.items.length;
+      cards.forEach(x=>x.classList.remove('playing'));
+      cards[i].classList.add('playing');
+      const a=new Audio(GF+g.items[i][0]+'.mp3');a.volume=0.9;cur=a;
+      a.onended=()=>{i++;next();};
+      a.play().catch(()=>{i++;next();});
+    };
+    next.call(this);
+  };
+  app.appendChild(sec);
+}
+</script>
+</body>
+</html>
