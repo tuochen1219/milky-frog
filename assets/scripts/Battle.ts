@@ -334,6 +334,9 @@ export class Battle {
     private dirX = 1;
     private dirY = 0;
     private faceX = 1;
+    private hero8Dir = 'down';   // 8 方向角色当前朝向（静止时保留）
+    // 方向表按 atan2 逆时针排列：Cocos 的 y 轴向上，W 键 my+1
+    private static readonly DIR8 = ['right', 'rightup', 'up', 'leftup', 'left', 'leftdown', 'down', 'rightdown'];
     private mx = 0;
     private moving = false;
     private my = 0;
@@ -714,7 +717,8 @@ export class Battle {
             this.recalcStats();
             this.hp = this.stats.maxHp;
         }
-        this.playerSp.spriteFrame = Art.f(char.sprite + '_0');
+        this.hero8Dir = 'down';
+        this.playerSp.spriteFrame = Art.f(char.sprite + (Art.has(char.sprite + '_down_0') ? '_down_0' : '_0'));
         this.player.setPosition(0, 0);
         this.playerBody.setPosition(0, 0);
         this.restorePlayerLook();
@@ -908,6 +912,11 @@ export class Battle {
             this.dirX = mx / l;
             this.dirY = my / l;
             if (Math.abs(mx) > 0.1) this.faceX = mx > 0 ? 1 : -1;
+            // 8 方向朝向：屏幕坐标 y 向下为正，dirY>0 朝下(down)
+            const ang = Math.atan2(this.dirY, this.dirX);
+            let di = Math.round(ang / (Math.PI / 4));
+            if (di < 0) di += 8;
+            this.hero8Dir = Battle.DIR8[di % 8];
         }
         this.animT += dt;
         if (moving) {
@@ -927,10 +936,20 @@ export class Battle {
             if (Math.random() < 0.8) this.burst(this.px, this.py, 0x8060c0, 2, 80);
             if (this.dashT <= 0) this.rogueFinale();
         }
-        this.playerSp.spriteFrame = Art.f(this.char.sprite + '_' + this.animF);
+        // 8 方向角色（当前仅奶蛙）：按朝向选帧，4 帧循环；其余角色保留原 3 帧 + 左右翻转
+        const has8 = Art.has(this.char.sprite + '_down_0');
+        let frameName: string;
+        if (has8) {
+            const f = moving ? Math.floor(this.time * 12) % 4 : 0;
+            frameName = this.char.sprite + '_' + this.hero8Dir + '_' + f;
+        } else {
+            frameName = this.char.sprite + '_' + this.animF;
+        }
+        this.playerSp.spriteFrame = Art.f(frameName);
         // 巨人蘑菇：体型变大（最后 1 秒闪烁着缩回）
         const big = this.giantT > 0 ? (this.giantT < 1 && Math.floor(this.giantT * 10) % 2 ? 1.3 : 1.8) : 1;
-        this.playerBody.setScale(this.faceX * HERO_SCALE * big, HERO_SCALE * big, 1);
+        // 8 方向帧自带左右朝向，不再按 faceX 镜像；否则保留原翻转
+        this.playerBody.setScale((has8 ? 1 : this.faceX) * HERO_SCALE * big, HERO_SCALE * big, 1);
         this.player.setPosition(this.px, this.py);
 
         this.iframe -= dt;
@@ -1083,18 +1102,26 @@ export class Battle {
             if (this.decorChunks.has(k)) continue;
             const [i, j] = k.split(',').map(Number);
             const r = rng((i * 73856093) ^ (j * 19349663) ^ 0x5bd1e995);
-            const n = Math.floor(r() * 5);
             const list: Node[] = [];
-            for (let m = 0; m < n; m++) {
+            // 每区块成一簇；少量区块留空，制造疏密节奏
+            if (r() >= 0.08) {
+                const bx = (i + 0.2 + r() * 0.6) * CH, by = (j + 0.2 + r() * 0.6) * CH;
                 const kind = kinds[Math.floor(r() * kinds.length)];
-                const x = (i + r()) * CH, y = (j + r()) * CH;
-                if (Math.abs(x) < 120 && Math.abs(y) < 120) continue; // 出生点保持干净
-                const pool = this.decorPool.get(kind);
-                let node = pool && pool.pop();
-                if (!node) node = mkSprite(this.decorLayer, kind, PX, kind).node;
-                node.active = true;
-                node.setPosition(x, y);
-                list.push(node);
+                const big = /tree|rock|snowman|gate|pine|deadtree|pool|obsidian|xmas/.test(kind);
+                const n = big ? 3 + Math.floor(r() * 3) : 5 + Math.floor(r() * 4);
+                for (let m = 0; m < n; m++) {
+                    const x = bx + (r() - 0.5) * (big ? 170 : 230);
+                    const y = by + (r() - 0.5) * (big ? 120 : 150);
+                    if (Math.abs(x) < 150 && Math.abs(y) < 150) continue; // 出生点留白
+                    const pool = this.decorPool.get(kind);
+                    let node = pool && pool.pop();
+                    if (!node) node = mkSprite(this.decorLayer, kind, PX, kind).node;
+                    node.active = true;
+                    node.setPosition(x, y);
+                    const s = PX * (m === 0 ? 1.5 + r() * 0.6 : 0.95 + r() * 0.55);
+                    node.setScale((r() < 0.5 ? -1 : 1) * s, s, 1);
+                    list.push(node);
+                }
             }
             this.decorChunks.set(k, list);
         }
@@ -3598,7 +3625,7 @@ export class Battle {
         if (this.decoyT > 0 && this.decoySp) {
             this.decoyT -= dt;
             const sp = this.decoySp;
-            sp.spriteFrame = Art.f(this.char.sprite + '_' + (Math.floor(this.time * 6) % 2 ? 1 : 2));
+            sp.spriteFrame = Art.hero(this.char.sprite, Math.floor(this.time * 6) % 2 ? 1 : 2);
             sp.color = tmpColor.set(150, 230, 255, this.decoyT < 2 && Math.floor(this.time * 10) % 2 ? 90 : 190);
             if (this.decoyT <= 0) {
                 sp.node.active = false;
@@ -3610,7 +3637,7 @@ export class Battle {
 
     // 幻影蛙：在身后放一只诱饵，附近的怪物都去追它
     private spawnDecoy() {
-        if (!this.decoySp) this.decoySp = mkSprite(this.auraLayer, this.char.sprite + '_0', HERO_SCALE);
+        if (!this.decoySp) this.decoySp = mkSprite(this.auraLayer, Art.heroName(this.char.sprite, 0), HERO_SCALE);
         const a = Math.atan2(this.dirY, this.dirX) + Math.PI;
         this.decoyX = this.px + Math.cos(a) * 90;
         this.decoyY = this.py + Math.sin(a) * 90;

@@ -52,7 +52,7 @@ const AGE_TIP = [
 const HEALTH_TIP = '抵制不良游戏，拒绝盗版游戏。\n注意自我保护，谨防受骗上当。\n适度游戏益脑，沉迷游戏伤身。\n合理安排时间，享受健康生活。';
 const C_AD = new Color(150, 90, 20, 255);
 
-type State = 'splash' | 'privacy' | 'legal' | 'menu' | 'daily' | 'rank' | 'chars' | 'shop' | 'settings' | 'achv' | 'codex' | 'signin' | 'play' | 'levelup' | 'chest' | 'pause' | 'revive' | 'victory' | 'dying' | 'result';
+type State = 'splash' | 'privacy' | 'legal' | 'menu' | 'map' | 'daily' | 'rank' | 'chars' | 'shop' | 'settings' | 'achv' | 'codex' | 'signin' | 'play' | 'levelup' | 'chest' | 'pause' | 'revive' | 'victory' | 'dying' | 'result';
 
 const C_WHITE = new Color(255, 255, 255, 255);
 const C_GOLD = new Color(255, 214, 90, 255);
@@ -64,6 +64,11 @@ const C_BORDER = new Color(214, 170, 70, 255);
 const C_BTN_GREEN = new Color(40, 110, 60, 255);
 const C_BTN_BLUE = new Color(40, 70, 130, 255);
 const C_BTN_GREY = new Color(70, 64, 90, 255);
+const STAGE_ALL_OPEN = true; // 测试期：全部 7 张地图可选；正式发布改回 false 即恢复按胜利解锁
+const STAGE_ICON: Record<string, string> = {
+    grass: 'tree', snow: 'pine', lava: 'lavarock', swamp: 'deadtree',
+    desert: 'cactus', xmas: 'xmastree', fest: 'redgate',
+};
 const tmpV3 = new Vec3();
 
 @ccclass('GameRoot')
@@ -414,6 +419,7 @@ export class GameRoot extends Component {
 
         this.buildMenu();
         this.buildChars();
+        this.buildMap();
         this.buildShop();
         this.buildSettings();
         this.buildPause();
@@ -823,9 +829,15 @@ export class GameRoot extends Component {
             }
         });
         mkButton(s, '选择角色', 212, 84, () => this.setState('chars'), C_BTN_BLUE, 32).node.setPosition(114, btnTop - 104);
-        const shopBtn = mkButton(s, '永久强化', 440, 84, this.gated('shop', () => this.setState('shop')), C_BTN_BLUE, 34);
-        shopBtn.node.setPosition(0, btnTop - 200);
+        const shopBtn = mkButton(s, '永久强化', 212, 84, this.gated('shop', () => this.setState('shop')), C_BTN_BLUE, 32);
+        shopBtn.node.setPosition(-114, btnTop - 200);
         this.gateLook(shopBtn, 'shop');
+        // 地图入口：打开专门选图界面
+        const mapBtn = mkButton(s, '', 212, 84, () => this.setState('map'), new Color(40, 90, 100, 255), 26);
+        mapBtn.node.setPosition(114, btnTop - 200);
+        this.refreshers.push(() => {
+            mapBtn.label.string = `地图：${this.currentStage.name}`;
+        });
         const ab = mkButton(s, '成就', 126, 80, this.gated('achv', () => this.setState('achv')), C_BTN_BLUE, 28);
         ab.node.setPosition(-201, btnTop - 296);
         this.gateLook(ab, 'achv');
@@ -884,7 +896,7 @@ export class GameRoot extends Component {
 
         this.refreshers.push(() => {
             const c = this.selectedChar();
-            this.menuHero.spriteFrame = Art.f(c.sprite + '_0');
+            this.menuHero.spriteFrame = Art.hero(c.sprite, 0);
             name.string = `${c.name} · ${c.title}  ›`;
             gold.string = String(Save.data.gold);
             daily.node.active = Save.data.bonusDay !== new Date().toDateString();
@@ -923,14 +935,14 @@ export class GameRoot extends Component {
         }
         const c = this.selectedChar();
         const f = this.heroJumpY > 0 ? 2 : Math.floor(t / 0.45) % 2;
-        this.menuHero.spriteFrame = Art.f(c.sprite + '_' + f);
+        this.menuHero.spriteFrame = Art.hero(c.sprite, f);
         this.menuHero.node.setPosition(0, this.menuHeroBaseY + this.heroJumpY);
         const ss = this.menuHeroScale * 1.7 * Math.max(0.5, 1 - this.heroJumpY / 260);
         this.menuHeroShadow.setScale(ss, this.menuHeroScale * 1.3 * Math.max(0.5, 1 - this.heroJumpY / 260), 1);
         if (this.bubbleT > 0) {
             this.bubbleT -= dt;
             this.bubble.active = this.bubbleT > 0;
-            const hh = Art.f(c.sprite + '_0').rect.height * this.menuHeroScale;
+            const hh = Art.hero(c.sprite, 0).rect.height * this.menuHeroScale;
             this.bubble.setPosition(110, this.menuHeroBaseY + this.heroJumpY + hh / 2 + 10);
         }
     }
@@ -950,7 +962,7 @@ export class GameRoot extends Component {
             const card = mkPanel(s, cw, ch);
             card.node.setPosition((col - 1) * (cw + 10), y0 - ch / 2 - row * (ch + 10));
             const sc = Math.min(1.5, (ch - 96) / 68);
-            const spr = mkSprite(card.node, c.sprite + '_0', sc);
+            const spr = mkSprite(card.node, Art.heroName(c.sprite, 0), sc);
             spr.node.setPosition(0, ch / 2 - 8 - 34 * sc);
             mkLabel(card.node, c.name, 26, C_WHITE, 'center', 3).node.setPosition(0, -ch / 2 + 70);
             const wd = WEAPONS.find(w => w.id === c.weapon)!;
@@ -1025,23 +1037,12 @@ export class GameRoot extends Component {
             const c = this.selectedChar();
             traitLbl.string = `★ 天赋「${c.traitName}」${c.trait}\n◆ 大招「${c.ultName}」${c.ult}\n充能：${CHARGE_DESC[c.charge]}`;
         });
-        // 地图选择：点击切换到下一张已解锁的地图
-        const stageBtn = mkButton(s, '', 560, 64, () => {
-            const d = Save.data;
-            const unlocked = STAGES.filter(st => this.stageOpen(st.id));
-            const i = unlocked.findIndex(st => st.id === d.stage);
-            d.stage = unlocked[(i + 1) % unlocked.length].id;
-            if (unlocked.length === 1) this.showToast('在月光草原胜利后解锁新地图');
-            Save.save();
-            this.refreshAll();
-        }, new Color(40, 70, 90, 255), 24);
+        // 地图选择：打开专门选图界面
+        const stageBtn = mkButton(s, '', 560, 64, () => this.setState('map'), new Color(40, 70, 90, 255), 24);
         stageBtn.node.setPosition(0, by + 166);
         this.refreshers.push(() => {
             const st = this.currentStage;
-            // 计数只算常驻地图（活动地图不计入分母）
-            const regular = STAGES.filter(x => !x.event);
-            const n = regular.filter(x => this.stageOpen(x.id)).length;
-            stageBtn.label.string = `地图：${st.name}${st.event ? '（活动限定）' : `（${n}/${regular.length}）`}  ${st.hpMul > 1 ? `生命+${Math.round((st.hpMul - 1) * 100)}% 金币+${Math.round((st.goldMul - 1) * 100)}%` : '标准难度'}`;
+            stageBtn.label.string = `地图：${st.name} · 点击更换`;
         });
         this.refreshers.push(() => {
             const e = this.endlessMode, n = this.nightmareMode;
@@ -1056,6 +1057,66 @@ export class GameRoot extends Component {
                             : '模式：普通（已解锁无尽 · 首胜解锁噩梦）';
             mode.bg.color = e ? new Color(110, 40, 120, 255) : n ? new Color(140, 30, 40, 255) : C_BTN_GREY;
         });
+    }
+
+    private buildMap() {
+        const s = this.screen('map');
+        this.header(s, '选择地图');
+        const y0 = this.top - 180;
+        const tip = mkLabel(s, '点选地图，出发即进入 · 测试期全部开放', 19, C_GREY, 'center', 2);
+        tip.node.setPosition(0, y0 + 12);
+
+        type Stage = (typeof STAGES)[number];
+        const makeCard = (w: number, h: number, x: number, y: number, big: boolean) => {
+            const card = mkPanel(s, w, h);
+            card.node.setPosition(x, y);
+            const tw = big ? 112 : 92;
+            const thumb = mkSprite(card.node, 'ground', tw / 64);
+            thumb.node.setPosition(-w / 2 + tw / 2 + 14, 0);
+            const icon = mkSprite(card.node, 'tree', big ? 2.4 : 1.9);
+            icon.node.setPosition(-w / 2 + tw / 2 + 14, -4);
+            const name = mkLabel(card.node, '', big ? 29 : 23, C_WHITE, 'left', 3);
+            name.node.setPosition(-w / 2 + tw + 28, h / 2 - (big ? 30 : 24));
+            const info = mkLabel(card.node, '', big ? 17 : 14, C_GOLD, 'left', 2);
+            info.node.setPosition(-w / 2 + tw + 28, h / 2 - (big ? 64 : 52));
+            info.lineHeight = big ? 23 : 19;
+            const tag = mkLabel(card.node, '当前', big ? 17 : 15, C_GREEN, 'center', 2);
+            tag.node.setPosition(w / 2 - 38, h / 2 - 22);
+            let stRef = STAGES[0];
+            card.node.on(Node.EventType.TOUCH_END, () => {
+                Sound.play('click');
+                if (Save.data.stage === stRef.id) { this.startGame(); return; }
+                Save.data.stage = stRef.id;
+                Save.save();
+                this.refreshAll();
+            });
+            return (st: Stage) => {
+                stRef = st;
+                const sel = Save.data.stage === st.id;
+                card.border.color = sel ? C_GOLD : C_BORDER;
+                tag.node.active = sel;
+                thumb.spriteFrame = Art.f(st.ground);
+                icon.spriteFrame = Art.f(STAGE_ICON[st.id] || 'tree');
+                name.string = st.name;
+                info.string = `${st.desc}\n${st.hpMul > 1 ? `生命 +${Math.round((st.hpMul - 1) * 100)}% · 金币 +${Math.round((st.goldMul - 1) * 100)}%` : '标准难度'}`;
+            };
+        };
+
+        const bigUpdate = makeCard(620, 112, 0, y0 - 70, true);
+        const slots: ((st: Stage) => void)[] = [];
+        const cw = 300, ch = 140, gap = 12;
+        for (let i = 0; i < 6; i++) {
+            const col = i % 2, row = Math.floor(i / 2);
+            slots.push(makeCard(cw, ch, (col - 0.5) * (cw + gap), y0 - 150 - ch / 2 - row * (ch + gap), false));
+        }
+        this.refreshers.push(() => {
+            bigUpdate(this.currentStage);
+            const others = STAGES.filter(x => x.id !== Save.data.stage);
+            others.forEach((st, i) => { if (slots[i]) slots[i](st); });
+        });
+
+        mkButton(s, '返回', 260, 88, () => this.setState('menu'), C_BTN_GREY).node.setPosition(-150, this.bottom + 80);
+        mkButton(s, '出发!', 260, 88, () => this.startGame(), C_BTN_GREEN, 36).node.setPosition(150, this.bottom + 80);
     }
 
     private buildShop() {
@@ -1378,7 +1439,7 @@ export class GameRoot extends Component {
         this.ageBadge(s, -this.vw / 2 + 56, this.top - 48);
         s.addComponent(UITransform).setContentSize(this.vw, this.vh);
         s.on(Node.EventType.TOUCH_END, () => { if (this.splashT > 1) this.afterSplash(); });
-        this.refreshers.push(() => { this.splashHero.spriteFrame = Art.f(this.selectedChar().sprite + '_0'); });
+        this.refreshers.push(() => { this.splashHero.spriteFrame = Art.hero(this.selectedChar().sprite, 0); });
     }
 
     private updateSplashFx(dt: number) {
@@ -1392,7 +1453,7 @@ export class GameRoot extends Component {
         // 奶蛙一蹦一蹦
         const hop = Math.abs(Math.sin(t * 4.5)) * 26;
         this.splashHero.node.setPosition(0, this.splashHeroBaseY + hop);
-        this.splashHero.spriteFrame = Art.f(this.selectedChar().sprite + (hop > 8 ? '_2' : '_1'));
+        this.splashHero.spriteFrame = Art.hero(this.selectedChar().sprite, hop > 8 ? 2 : 1);
         const p = Math.min(1, t / 2.3);
         this.splashFill.setScale(p, 1, 1);
         this.splashLoad.string = `正在召唤奶蛙… ${Math.floor(p * 100)}%`;
@@ -1528,7 +1589,7 @@ export class GameRoot extends Component {
         this.overlay.color = inRun || s === 'result' ? C_DIM : new Color(0, 0, 0, s === 'menu' ? 90 : 190);
         this.touchLayer.active = s === 'play';
         if (s !== 'play') this.onJoyEnd();
-        if (s === 'menu' || s === 'chars' || s === 'shop' || s === 'settings' || s === 'achv' || s === 'codex' || s === 'signin' || s === 'privacy' || s === 'legal' || s === 'daily' || s === 'rank') Sound.playBgm('bgm_menu');
+        if (s === 'menu' || s === 'map' || s === 'chars' || s === 'shop' || s === 'settings' || s === 'achv' || s === 'codex' || s === 'signin' || s === 'privacy' || s === 'legal' || s === 'daily' || s === 'rank') Sound.playBgm('bgm_menu');
         if (s === 'legal') this.applyLegal();
         if (s === 'menu') this.onMenuEnter();
         else Social.hideClub();
@@ -1580,9 +1641,11 @@ export class GameRoot extends Component {
     }
 
     // 活动地图只在活动期间开放；普通地图按胜利依次解锁
+    // 测试期 STAGE_ALL_OPEN=true 时全部可选，方便逐张查看场景
     private stageOpen(id: string) {
         const st = STAGES.find(x => x.id === id);
         if (!st) return false;
+        if (STAGE_ALL_OPEN) return true;
         if (st.event) { const ev = activeEvent(); return !!ev && ev.id === st.event; }
         return Save.data.stages.includes(id);
     }
@@ -2117,7 +2180,7 @@ export class GameRoot extends Component {
             const bl = BLESSINGS.find(x => x.id === ds.blessing) || BLESSINGS[0];
             const dt = new Date();
             date.string = `${dt.getFullYear()} 年 ${dt.getMonth() + 1} 月 ${dt.getDate()} 日 · 全服同一挑战`;
-            hero.spriteFrame = Art.f(ch.sprite + '_0');
+            hero.spriteFrame = Art.hero(ch.sprite, 0);
             heroName.string = `${ch.name} · ${ch.title}`;
             stageName.string = `地图：${st.name}`;
             cards[0].icon.spriteFrame = Art.f('icon_critdmg');
@@ -2498,7 +2561,7 @@ export class GameRoot extends Component {
         // 大招按钮
         if (this.ultChar !== b.char.id) {
             this.ultChar = b.char.id;
-            this.ultHero.spriteFrame = Art.f(b.char.sprite + '_0');
+            this.ultHero.spriteFrame = Art.hero(b.char.sprite, 0);
             this.ultName.string = b.char.ultName;
         }
         const ready = b.ult >= 1;

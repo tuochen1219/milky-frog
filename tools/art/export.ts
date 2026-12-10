@@ -26,6 +26,27 @@ const OUT_DIR = path.join(ROOT, 'assets/resources/art');
 const OVERRIDE_DIR = path.join(ROOT, 'tools/art/override');
 const SIZE = 1024;
 
+// 图集尺寸变化时同步 atlas.png.meta 里的 spriteFrame 缓存字段，
+// 否则 Cocos 会按旧尺寸解析 UV/顶点导致贴图错位
+function syncAtlasMeta(size: number) {
+    const metaPath = path.join(OUT_DIR, 'atlas.png.meta');
+    if (!fs.existsSync(metaPath)) return;
+    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    const ud = meta.subMetas?.['f9941']?.userData;
+    if (!ud) return;
+    ud.width = size; ud.height = size; ud.rawWidth = size; ud.rawHeight = size;
+    const v = ud.vertices;
+    if (v) {
+        const h = size / 2;
+        v.rawPosition = [-h, -h, 0, h, -h, 0, -h, h, 0, h, h, 0];
+        v.uv = [0, size, size, size, 0, 0, size, 0];
+        v.minPos = [-h, -h, 0];
+        v.maxPos = [h, h, 0];
+    }
+    fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2));
+    console.log('meta 尺寸     :', size + 'x' + size);
+}
+
 const CRC_TABLE = (() => {
     const t = new Int32Array(256);
     for (let n = 0; n < 256; n++) {
@@ -158,12 +179,22 @@ function loadOverrides(): Record<string, PixelCanvas> {
 function main() {
     const overrides = loadOverrides();
     const overrideNames = Object.keys(overrides);
-    const atlas = buildAtlas(SIZE, allSprites(overrides));
+    // 帧数增长后 1024 可能装不下，自动升到 2048
+    const sprites = allSprites(overrides);
+    let atlas;
+    try {
+        atlas = buildAtlas(SIZE, sprites);
+    } catch (e) {
+        if (!(e instanceof Error) || !/overflow/.test(e.message)) throw e;
+        console.log('图集 1024x1024 装不下，升到 2048x2048');
+        atlas = buildAtlas(SIZE * 2, sprites);
+    }
     const names = Object.keys(atlas.rects);
 
     fs.mkdirSync(OUT_DIR, { recursive: true });
     const pngPath = path.join(OUT_DIR, 'atlas.png');
     fs.writeFileSync(pngPath, encodePNG(atlas.size, atlas.size, atlas.data));
+    syncAtlasMeta(atlas.size);
 
     // rect 保持打包时的顶部原点，与 Art.ts 现有 new Rect(r.x, r.y, r.w, r.h) 的语义完全一致。
     // 若在某些平台上发现贴图上下颠倒（PNG 与 ArrayBuffer 的上传方向不一致），加 --flip-y 重新导出即可。

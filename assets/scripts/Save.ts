@@ -48,9 +48,12 @@ export interface SaveData {
 
 const KEY = 'night_survivors_save_v1';
 
+// 测试期金币保底：低于该值自动补足，方便验证商店/解锁流程；正式发布前改回 0
+const GOLD_FLOOR = 999999;
+
 function defaults(): SaveData {
     return {
-        gold: 0, power: {}, chars: ['hunter', 'mage'], selected: 'hunter',
+        gold: GOLD_FLOOR, power: {}, chars: ['hunter', 'mage'], selected: 'hunter',
         music: true, sfx: true, vibrate: true, lite: false, liteChecked: false,
         bestTime: 0, bestKills: 0, bestLevel: 0, totalKills: 0, runs: 0, wins: 0,
         achievements: [], mode: 'normal', endlessBest: 0, lossStreak: 0, bonusDay: '', privacyOk: false, privacyVer: 0, firstDay: '', runsSinceInter: 0, stage: 'grass', stages: ['grass'], stageBest: {}, dailyDone: '', dailyBestDate: '', dailyBest: 0, tutDone: false, codex: [], codexSeen: 0, questDate: '', questProg: {}, questDone: [], signCount: 0, signDate: '', signShown: '', updatedAt: 0, addTipShown: false, unlockSeen: 0,
@@ -70,6 +73,15 @@ export class Save {
             console.warn('[Save] load failed', e);
             this.data = defaults();
         }
+        this.floorGold();
+    }
+
+    // 老存档金币不足时补到保底值（直接落本地，不触发云存档回传）
+    private static floorGold() {
+        if (this.data.gold < GOLD_FLOOR) {
+            this.data.gold = GOLD_FLOOR;
+            try { sys.localStorage.setItem(KEY, JSON.stringify(this.data)); } catch (e) { /* 忽略 */ }
+        }
     }
 
     static save() {
@@ -86,6 +98,7 @@ export class Save {
     static replace(d: Partial<SaveData>) {
         this.data = Object.assign(defaults(), d);
         try { sys.localStorage.setItem(KEY, JSON.stringify(this.data)); } catch (e) { /* 忽略 */ }
+        this.floorGold();
     }
 
     static rank(id: string) {

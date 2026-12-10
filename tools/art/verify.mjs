@@ -74,8 +74,9 @@ console.log('像素差异     :', diff, '/', raw.length / 4);
 if (diff) { console.log('  ✗ 编码有损或方向错位'); fail++; }
 
 const names = Object.keys(meta.rects);
-console.log('帧数         :', names.length, '/ 337');
-if (names.length !== 337) { console.log('  ✗ 帧数不符'); fail++; }
+console.log('帧数         :', names.length, '/ count 字段', meta.count);
+// 一致性校验：rects 数量必须与 count 一致（新增素材帧后无需手改期望值）
+if (names.length !== meta.count) { console.log('  ✗ 帧数与 count 不一致'); fail++; }
 
 const samples = ['hero_hunter_0', 'rat_0', 'icon_whip', 'ground', 'chest'];
 

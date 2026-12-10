@@ -33,6 +33,21 @@ export class Art {
         return sf!;
     }
 
+    // 帧是否存在：用于 8 方向角色回退判断（未做 8 方向的角色仍用原 3 帧）
+    static has(name: string): boolean {
+        return this.frames.has(name);
+    }
+
+    // 角色帧名：有 8 方向素材时用正面（down）帧，否则回退原 3 帧侧身
+    // f 为动画序号，8 方向按 0-3 循环，旧图按 0-2 循环
+    static heroName(sprite: string, f = 0): string {
+        return this.has(sprite + '_down_0') ? sprite + '_down_' + (f % 4) : sprite + '_' + (f % 3);
+    }
+
+    static hero(sprite: string, f = 0): SpriteFrame {
+        return this.f(this.heroName(sprite, f));
+    }
+
     // 先按图片资源取，再兜底用 PNG 的 texture 子资源；两条都不通说明没有图集
     private static loadAtlasTexture(cb: (tex: Texture2D | null) => void) {
         resources.load('art/atlas', ImageAsset, (err, img) => {

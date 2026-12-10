@@ -1,4 +1,5 @@
 import { HERO_ART } from './HeroArt';
+import { HERO8_ART } from './HeroArt8Dir';
 
 // 纯数据的像素画生成器（不依赖 cc），所有贴图都在这里程序化绘制并打包成图集。
 // 坐标系：左上角为原点，y 向下。
@@ -141,6 +142,31 @@ function decodeHero(a: { w: number; h: number; pal: string; px: string }) {
     }
     return c;
 }
+
+// 解码 8 方向角色帧数据（与 decodeHero 同格式，额外带 dirs/frames 元信息）
+function decodeHero8(a: { w: number; h: number; pal: string; dirs: string[]; frames: number; px: string[] }) {
+    const pal = a.pal.split(',').map(h => parseInt(h, 16));
+    const ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+,-/:;<=>?@[]^_{|}~';
+    return a.px.map((s, fi) => {
+        const c = new PixelCanvas(a.w, a.h);
+        let i = 0, k = 0;
+        while (i < s.length) {
+            const ch = s[i++];
+            let n = 0;
+            while (i < s.length && s[i] >= '0' && s[i] <= '9') n = n * 10 + (s.charCodeAt(i++) - 48);
+            if (n === 0) n = 1;
+            const idx = ch === '.' ? -1 : ALPHA.indexOf(ch);
+            for (let m = 0; m < n; m++, k++) if (idx >= 0) c.px(k % a.w, Math.floor(k / a.w), pal[idx]);
+        }
+        return c;
+    });
+}
+
+// 8 方向角色（外部素材像素化）：是否可用、取帧名
+export const HERO8_DIRS = ['up', 'leftup', 'rightup', 'down', 'leftdown', 'rightdown', 'left', 'right'] as const;
+export type Hero8Dir = typeof HERO8_DIRS[number];
+export const HERO8_AVAILABLE: Record<string, boolean> = {};
+for (const k of Object.keys(HERO8_ART)) HERO8_AVAILABLE[k] = true;
 
 // 以脚底为锚点缩放（走路的挤压 / 拉伸），所有帧画布尺寸一致，避免抖动
 function heroFrame(src: PixelCanvas, sx: number, sy: number) {
@@ -2515,6 +2541,16 @@ export function allSprites(overrides?: Record<string, PixelCanvas>): Record<stri
         s['hero_' + k + '_0'] = heroFrame(base, 1, 1);
         s['hero_' + k + '_1'] = heroFrame(base, 1.06, 0.94);
         s['hero_' + k + '_2'] = heroFrame(base, 0.97, 1.04);
+    }
+    // 8 方向动画帧（外部素材，命名 hero_<kind>_<dir>_<frame>）
+    for (const k of Object.keys(HERO8_ART)) {
+        const src = HERO8_ART[k];
+        const h8 = decodeHero8(src);
+        src.dirs.forEach((dir, di) => {
+            for (let f = 0; f < src.frames; f++) {
+                s[`hero_${k}_${dir}_${f}`] = h8[di * src.frames + f];
+            }
+        });
     }
     for (let f = 0; f < 3; f++) s['hero_fu_' + f] = fuFrog(s['hero_hunter_' + f]);
     for (let f = 0; f < 3; f++) s['hero_druid_' + f] = druidFrog(s['hero_hunter_' + f]);
